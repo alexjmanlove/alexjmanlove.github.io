@@ -1,0 +1,187 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import Notation from '../../components/Notation.astro';
+import { formatDate, inlineLinks, postUrl, published, readingTime, stripLinks, tagUrl } from '../../lib/posts';
+
+export async function getStaticPaths() {
+  const posts = await published();
+  return posts.map((post, i) => ({
+    params: { slug: post.id },
+    props: { post, newer: posts[i - 1], older: posts[i + 1] },
+  }));
+}
+const { post, newer, older } = Astro.props;
+const { Content, headings } = await render(post);
+const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
+const { title, description, date, tags, categories, glossary } = post.data;
+---
+<Base title={title} description={description && stripLinks(description)}>
+  <main class="wrap">
+    <div class="post-layout">
+      <article>
+        <header class="post-header">
+          {categories[0] && <div class="kicker section-label">{categories[0]}</div>}
+          <h1>{title}</h1>
+          {description && <p class="lead" set:html={inlineLinks(description)} />}
+          <div class="meta">
+            <time datetime={date.toISOString()}>{formatDate(date)}</time>
+            <span class="dot">{readingTime(post)} min read</span>
+            {post.data.draft && <span class="draft-badge">Draft</span>}
+          </div>
+        </header>
+
+        {toc.length > 2 && (
+          <details class="toc-inline">
+            <summary>Contents</summary>
+            <nav class="toc"><ol>{toc.map((h) => <li class={`depth-${h.depth}`}><a href={`#${h.slug}`}>{h.text.replace(/#$/, '')}</a></li>)}</ol></nav>
+          </details>
+        )}
+
+        {glossary && (
+          <details class="toc-inline notation-inline">
+            <summary>Notation</summary>
+            <Notation glossary={glossary} />
+          </details>
+        )}
+
+        <div class="prose"><Content /></div>
+
+        <footer class="post-footer">
+          <div class="pills">{tags.map((t) => <a class="pill" href={tagUrl(t)}>{t}</a>)}</div>
+          {(newer || older) && (
+            <nav class="post-nav">
+              {older && <a href={postUrl(older)}><small>Previous</small>{older.data.title}</a>}
+              {newer && <a class="next" href={postUrl(newer)}><small>Next</small>{newer.data.title}</a>}
+            </nav>
+          )}
+        </footer>
+      </article>
+
+      {(toc.length > 2 || glossary) && (
+        <aside class="toc-rail">
+          <div class="rail-inner">
+            {toc.length > 2 && (
+              <nav class="toc" aria-label="Contents">
+                <button class="section-label rail-toggle" data-key="contents" aria-expanded="true">Contents</button>
+                <ol>{toc.map((h) => <li class={`depth-${h.depth}`}><a href={`#${h.slug}`}>{h.text.replace(/#$/, '')}</a></li>)}</ol>
+              </nav>
+            )}
+            {glossary && (
+              <section class="notation-rail" aria-label="Notation">
+                <button class="section-label rail-toggle" data-key="notation" aria-expanded="true">Notation</button>
+                <Notation glossary={glossary} />
+              </section>
+            )}
+          </div>
+        </aside>
+      )}
+    </div>
+  </main>
+</Base>
+
+<script>
+  // Highlight the TOC entry for the section currently in view.
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('.toc-rail a')];
+  const targets = links.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1)))).filter(Boolean) as HTMLElement[];
+  const update = () => {
+    let current = targets[0];
+    for (const t of targets) if (t.getBoundingClientRect().top < 120) current = t;
+    links.forEach((a) => a.classList.toggle('active', a.hash === `#${current?.id}`));
+  };
+  addEventListener('scroll', update, { passive: true });
+  update();
+
+  // Collapsible sidebar sections (Contents, Notation); each choice is remembered per viewer.
+  // Notation takes the space Contents leaves, so collapsing Contents lets it fill the rail.
+  document.querySelectorAll<HTMLButtonElement>('.rail-toggle').forEach((btn) => {
+    const store = `rail-${btn.dataset.key}-open`;
+    const set = (open: boolean) => {
+      btn.parentElement?.classList.toggle('collapsed', !open);
+      btn.setAttribute('aria-expanded', String(open));
+    };
+    try { if (localStorage.getItem(store) === '0') set(false); } catch {}
+    btn.addEventListener('click', () => {
+      const open = btn.getAttribute('aria-expanded') !== 'true';
+      set(open);
+      try { localStorage.setItem(store, open ? '1' : '0'); } catch {}
+    });
+  });
+
+  // Notation: link \htmlData{gl=...} symbols in the post to glossary rows.
+  // Always shows a bubble; wide screens also brighten the row in the sidebar.
+  const prose = document.querySelector<HTMLElement>('.prose');
+  const rail = document.querySelector<HTMLElement>('.notation-rail .notation');
+  const wide = matchMedia('(min-width: 1280px)');
+  const row = (scope: string, key: string) => document.querySelector<HTMLElement>(`${scope} [data-gl-row="${key}"]`);
+  const tip = Object.assign(document.createElement('dl'), { className: 'notation gl-tip' });
+  document.body.append(tip);
+  let current: HTMLElement | null = null;
+
+  // 400ms ease-out scroll of the notation list. The browser's smooth scroll has no
+  // duration control. A new call restarts from the current position.
+  let scrollFrame = 0;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const scrollRail = (to: number) => {
+    cancelAnimationFrame(scrollFrame);
+    if (!rail) return;
+    const from = rail.scrollTop, start = performance.now();
+    if (calm.matches) { rail.scrollTop = to; return; }
+    const step = (now: number) => {
+      const p = Math.min((now - start) / 400, 1);
+      rail.scrollTop = from + (to - from) * (1 - (1 - p) ** 3);
+      if (p < 1) scrollFrame = requestAnimationFrame(step);
+    };
+    scrollFrame = requestAnimationFrame(step);
+  };
+
+  const hide = () => {
+    document.querySelectorAll('.gl-row.active').forEach((r) => r.classList.remove('active'));
+    tip.classList.remove('show');
+    current = null;
+  };
+  const show = (el: HTMLElement) => {
+    const key = el.dataset.gl!;
+    const src = row('.notation-inline', key);
+    if (!src) return;
+    tip.replaceChildren(src.cloneNode(true));
+    tip.classList.add('show');
+    const e = el.getBoundingClientRect();
+    const left = Math.min(Math.max(e.left + e.width / 2 - tip.offsetWidth / 2, 8), innerWidth - tip.offsetWidth - 8);
+    const below = e.bottom + 8 + tip.offsetHeight < innerHeight;
+    tip.style.left = `${left + scrollX}px`;
+    tip.style.top = `${(below ? e.bottom + 8 : e.top - 8 - tip.offsetHeight) + scrollY}px`;
+    current = el;
+
+    const r = wide.matches && rail && row('.toc-rail', key);
+    if (!r || !rail) return;
+    r.classList.add('active');
+    // Scroll the notation list only; scrollIntoView would also scroll the page.
+    // Include the overlaid definition so it is not cut off at the bottom of the list.
+    const a = r.getBoundingClientRect(), b = rail.getBoundingClientRect();
+    const end = Math.max(a.bottom, r.querySelector('.gl-def')?.getBoundingClientRect().bottom ?? 0);
+    if (a.top < b.top) scrollRail(rail.scrollTop - (b.top - a.top + 8));
+    else if (end > b.bottom) scrollRail(rail.scrollTop + (end - b.bottom + 8));
+  };
+
+  prose?.addEventListener('pointerover', (e) => {
+    const el = (e.target as Element).closest<HTMLElement>('[data-gl]');
+    if (el && el !== current) { hide(); show(el); }
+  });
+  prose?.addEventListener('pointerout', (e) => {
+    // Touch fires pointerout on lift; a tap elsewhere closes the bubble instead.
+    if (e.pointerType !== 'touch' && current && !current.contains(e.relatedTarget as Node)) hide();
+  });
+  document.addEventListener('click', (e) => {
+    if (!(e.target as Element).closest('[data-gl]')) hide();
+  });
+  wide.addEventListener('change', hide);
+
+  // Hovering a sidebar row highlights every occurrence of that symbol.
+  rail?.addEventListener('pointerover', (e) => {
+    const key = (e.target as Element).closest<HTMLElement>('[data-gl-row]')?.dataset.glRow;
+    document.querySelectorAll('.gl-hl').forEach((x) => x.classList.remove('gl-hl'));
+    if (key) prose?.querySelectorAll(`[data-gl="${key}"]`).forEach((x) => x.classList.add('gl-hl'));
+  });
+  rail?.addEventListener('pointerleave', () => document.querySelectorAll('.gl-hl').forEach((x) => x.classList.remove('gl-hl')));
+</script>

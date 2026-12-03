@@ -1,0 +1,31 @@
+---
+import Base from '../layouts/Base.astro';
+import { postUrl, published } from '../lib/posts';
+
+const posts = await published();
+const years = Map.groupBy(posts, (p) => p.data.date.getUTCFullYear());
+---
+<Base title="Posts">
+  <main class="wrap">
+    <div class="measure">
+      <header class="page-header">
+        <h1>Posts</h1>
+        <p>{posts.length} {posts.length === 1 ? 'post' : 'posts'}, newest first.</p>
+      </header>
+      {[...years].map(([year, list]) => (
+        <section>
+          <h2 class="year">{year}</h2>
+          <ul class="archive-list">
+            {list.map((p) => (
+              <li>
+                <time datetime={p.data.date.toISOString()}>{p.data.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}</time>
+                <a href={postUrl(p)}>{p.data.title}</a>
+                {p.data.draft && <span class="draft-badge">Draft</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  </main>
+</Base>

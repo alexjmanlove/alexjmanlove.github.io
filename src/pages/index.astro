@@ -1,0 +1,23 @@
+---
+import Base from '../layouts/Base.astro';
+import PostCard from '../components/PostCard.astro';
+import { published } from '../lib/posts';
+import { SITE_TITLE } from '../consts';
+
+const posts = await published();
+---
+<Base>
+  <main class="wrap">
+    <div class="measure">
+      <section class="intro">
+        <span class="badge"><img src="/favicon.svg" alt="" /></span>
+        <div>
+          <h1>{SITE_TITLE}</h1>
+          <p>Notes on machine learning, maths and other random stuff.</p>
+        </div>
+      </section>
+      <h2 class="section-label">Writing</h2>
+      <ul class="post-list">{posts.map((post) => <PostCard post={post} />)}</ul>
+    </div>
+  </main>
+</Base>

@@ -1,0 +1,26 @@
+---
+import katex from 'katex';
+
+// Glossary list. Rows carry data-gl-row so the page script can link them to
+// the matching \htmlData{gl=...} symbols in the post.
+interface Props {
+  glossary: Record<string, { tex: string | string[]; name: string; def: string }>;
+}
+const { glossary } = Astro.props;
+
+const tex = (s: string) => katex.renderToString(s, { throwOnError: false });
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+// Text with inline $...$ maths.
+const rich = (s: string) => s.split(/(\$[^$]+\$)/).map((p) => (p.startsWith('$') ? tex(p.slice(1, -1)) : esc(p))).join('');
+---
+<dl class="notation">
+  {Object.entries(glossary).map(([key, e]) => (
+    <div class="gl-row" data-gl-row={key}>
+      <dt set:html={tex([e.tex].flat()[0])} />
+      <dd>
+        <span class="gl-name">{e.name}</span>
+        <span class="gl-def" set:html={rich(e.def)} />
+      </dd>
+    </div>
+  ))}
+</dl>

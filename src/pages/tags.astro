@@ -1,0 +1,29 @@
+---
+import Base from '../layouts/Base.astro';
+import { postUrl, published, tagUrl, type Post } from '../lib/posts';
+
+const byTag = new Map<string, Post[]>();
+for (const p of await published())
+  for (const t of p.data.tags) byTag.set(t, [...(byTag.get(t) ?? []), p]);
+const tags = [...byTag].sort(([a], [b]) => a.localeCompare(b));
+---
+<Base title="Tags">
+  <main class="wrap">
+    <div class="measure">
+      <header class="page-header">
+        <h1>Tags</h1>
+        <div class="pills" style="margin-top: 20px">
+          {tags.map(([t, ps]) => <a class="pill" href={tagUrl(t)}>{t}<span class="count">{ps.length}</span></a>)}
+        </div>
+      </header>
+      {tags.map(([t, ps]) => (
+        <section class="tag-section" id={tagUrl(t).split('#')[1]}>
+          <h2 class="year">{t}</h2>
+          <ul class="archive-list">
+            {ps.map((p) => <li><time>{p.data.date.getUTCFullYear()}</time><a href={postUrl(p)}>{p.data.title}</a></li>)}
+          </ul>
+        </section>
+      ))}
+    </div>
+  </main>
+</Base>

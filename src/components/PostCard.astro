@@ -1,0 +1,18 @@
+---
+import { formatDate, postUrl, readingTime, stripLinks, type Post } from '../lib/posts';
+
+interface Props { post: Post }
+const { post } = Astro.props;
+---
+<li class="post-card">
+  <a href={postUrl(post)}>
+    <h2>{post.data.title}</h2>
+    {post.data.description && <p>{stripLinks(post.data.description)}</p>}
+    <div class="meta">
+      <time datetime={post.data.date.toISOString()}>{formatDate(post.data.date)}</time>
+      <span class="dot">{readingTime(post)} min read</span>
+      {post.data.categories[0] && <span class="dot">{post.data.categories[0]}</span>}
+      {post.data.draft && <span class="draft-badge">Draft</span>}
+    </div>
+  </a>
+</li>
